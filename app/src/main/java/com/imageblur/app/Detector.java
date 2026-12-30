@@ -72,8 +72,8 @@ final class Detector implements Closeable {
         if (keep.size() > MAX_FACES) keep = new ArrayList<>(keep.subList(0, MAX_FACES));
         for (Face f : keep) {
             crop(src, f);
-            Known k = known(f);
-            if (k != null) { f.female = k.female; f.sure = true; }
+            Known seen = known(f);
+            if (seen != null) { f.female = seen.female; f.sure = true; }
             else f.female = female(quick, "pixel_values", "logits", 0, f.px);
         }
         return keep;

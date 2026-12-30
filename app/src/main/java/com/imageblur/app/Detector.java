@@ -10,14 +10,15 @@ import java.util.*;
 /** يلقى الوجوه (YuNet) ثم يقدّر لكل وجه احتمال أنه امرأة. كله داخل الجهاز. */
 final class Detector implements Closeable {
     static final class Face {
-        final RectF box; final float score; float female;
+        final RectF box; final float score; float female; boolean sure; private int[] px, print;
         Face(RectF b, float s) { box = b; score = s; }
     }
+    private static final class Known { int[] print; float female; }
+    private final ArrayDeque<Known> memory = new ArrayDeque<>();
     private static final int LONG = 832, G = 224, MAX_FACES = 8;
     private static final float[] MEAN = {.485f, .456f, .406f}, STD = {.229f, .224f, .225f};
     private final OrtEnvironment env = OrtEnvironment.getEnvironment();
-    private final OrtSession face, gender;
-    private final int femaleIndex;
+    private final OrtSession face, gender, quick;
     private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     Detector(Context c) throws Exception {
@@ -25,8 +26,7 @@ final class Detector implements Closeable {
         o.setIntraOpNumThreads(4);
         face = env.createSession(read(c, "face.onnx"), o);
         gender = env.createSession(read(c, "gender.onnx"), o);
-        femaleIndex = Arrays.asList(new String(read(c, "labels.txt")).trim().split("\\s+")).indexOf("female");
-        if (femaleIndex < 0) throw new IOException("labels");
+        quick = env.createSession(read(c, "quick.onnx"), o);
     }
 
     private static byte[] read(Context c, String n) throws IOException {
@@ -70,11 +70,18 @@ final class Detector implements Closeable {
         }
         keep.sort((a, b) -> Float.compare(b.box.width(), a.box.width()));
         if (keep.size() > MAX_FACES) keep = new ArrayList<>(keep.subList(0, MAX_FACES));
-        for (Face f : keep) f.female = female(src, f.box);
+        for (Face f : keep) {
+            crop(src, f);
+            Known k = known(f);
+            if (k != null) { f.female = k.female; f.sure = true; }
+            else f.female = female(quick, "pixel_values", "logits", 0, f.px);
+        }
         return keep;
     }
 
-    private float female(Bitmap src, RectF b) throws OrtException {
+    /** يقص الوجه بحجم 224 ويحسب بصمة صغيرة له لنعرفه إذا رأيناه مرة أخرى. */
+    private void crop(Bitmap src, Face f) {
+        RectF b = f.box;
         float half = Math.max(b.width(), b.height()) * .5f;       // مربع على قد الوجه: الأدق بالقياس
         Bitmap c = Bitmap.createBitmap(G, G, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(c);
@@ -83,17 +90,52 @@ final class Detector implements Closeable {
         m.setRectToRect(new RectF(b.centerX() - half, b.centerY() - half, b.centerX() + half, b.centerY() + half),
                 new RectF(0, 0, G, G), Matrix.ScaleToFit.FILL);
         cv.drawBitmap(src, m, smooth);
-        int[] px = new int[G * G];
-        c.getPixels(px, 0, G, 0, 0, G, G);
+        f.px = new int[G * G];
+        c.getPixels(f.px, 0, G, 0, 0, G, G);
         c.recycle();
+        f.print = new int[14 * 14];
+        for (int i = 0; i < f.px.length; i++) {
+            int p = f.px[i];
+            f.print[i / G / 16 * 14 + i % G / 16] += (p >> 16 & 255) + (p >> 8 & 255) + (p & 255);
+        }
+        for (int i = 0; i < f.print.length; i++) f.print[i] /= 768;
+    }
+
+    private float female(OrtSession model, String in, String out, int index, int[] px) throws OrtException {
         float[] x = new float[3 * px.length];
         for (int i = 0; i < px.length; i++) for (int ch = 0; ch < 3; ch++)
             x[ch * px.length + i] = ((px[i] >> (16 - 8 * ch) & 255) / 255f - MEAN[ch]) / STD[ch];
         try (OnnxTensor t = OnnxTensor.createTensor(env, FloatBuffer.wrap(x), new long[]{1, 3, G, G});
-             OrtSession.Result r = gender.run(Collections.singletonMap("input", t), Collections.singleton("gender_output"))) {
-            FloatBuffer o = out(r, "gender_output");
-            return (float) (1 / (1 + Math.exp(o.get(1 - femaleIndex) - o.get(femaleIndex))));
+             OrtSession.Result r = model.run(Collections.singletonMap(in, t), Collections.singleton(out))) {
+            FloatBuffer o = out(r, out);
+            return (float) (1 / (1 + Math.exp(o.get(1 - index) - o.get(index))));
         }
+    }
+
+    private Known known(Face f) {
+        for (Iterator<Known> it = memory.iterator(); it.hasNext(); ) {
+            Known k = it.next();
+            int d = 0;
+            for (int i = 0; i < f.print.length; i++) d += Math.abs(f.print[i] - k.print[i]);
+            if (d < 7 * f.print.length) { it.remove(); memory.addFirst(k); return k; }
+        }
+        return null;
+    }
+
+    /** يصحح التقدير السريع بالنموذج الأدق. يرجع true إذا فحص شيئاً جديداً. */
+    boolean refine(List<Face> faces) throws OrtException {
+        int runs = 0;
+        for (Face f : faces) {
+            if (f.sure || runs >= 4) continue;
+            f.female = female(gender, "input", "gender_output", 1, f.px);
+            f.sure = true;
+            runs++;
+            Known k = new Known();
+            k.print = f.print; k.female = f.female;
+            memory.addFirst(k);
+            if (memory.size() > 60) memory.removeLast();
+        }
+        return runs > 0;
     }
 
     private static FloatBuffer out(OrtSession.Result r, String n) { return ((OnnxTensor) r.get(n).get()).getFloatBuffer(); }
@@ -106,6 +148,6 @@ final class Detector implements Closeable {
     }
 
     @Override public void close() {
-        try { face.close(); gender.close(); } catch (OrtException ignored) {}
+        try { face.close(); gender.close(); quick.close(); } catch (OrtException ignored) {}
     }
 }

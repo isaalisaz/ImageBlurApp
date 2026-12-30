@@ -14,7 +14,8 @@ m = get(URL)
 import onnx; from onnxconverter_common import float16
 # نصف الدقة العددية: نصف الحجم بالدقة نفسها
 q = onnx.load_from_string(m); onnx.save(float16.convert_float_to_float16(q, keep_io_types=True), p.A+'gender.onnx')
-names = ['male', 'female']; fi = 1; open(p.A+'labels.txt', 'w').write(' '.join(names))
+fi = 1
+open(p.A+'quick.onnx', 'wb').write(get('https://huggingface.co/tinylens/gender-classifier-small/resolve/3a1ad6c4823ac3f629ebbbbbf674019696491205/onnx/model.onnx'))
 out = {'model_sha256': hashlib.sha256(m).hexdigest(), 'size_mb': round(os.path.getsize(p.A+'gender.onnx')/1e6, 1)}
 fs, gs = ort.InferenceSession(p.A+'face.onnx'), ort.InferenceSession(p.A+'gender.onnx')
 rows = []

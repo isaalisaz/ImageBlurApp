@@ -31,4 +31,5 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Gender classifier: FairFace (Karkkainen and Joo, CC BY 4.0), ONNX export by yakhyo/fairface-onnx (MIT), converted to float16.
+Quick classifier: tinylens/gender-classifier-small, Apache-2.0.
 Runtime: ONNX Runtime, MIT, Microsoft.

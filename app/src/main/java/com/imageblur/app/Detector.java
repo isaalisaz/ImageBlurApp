@@ -75,7 +75,7 @@ final class Detector implements Closeable {
     }
 
     private float female(Bitmap src, RectF b) throws OrtException {
-        float half = Math.max(b.width(), b.height()) * .8f;       // مربع بحجم 1.6 من الوجه
+        float half = Math.max(b.width(), b.height()) * .5f;       // مربع على قد الوجه: الأدق بالقياس
         Bitmap c = Bitmap.createBitmap(G, G, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(c);
         cv.drawColor(Color.BLACK);

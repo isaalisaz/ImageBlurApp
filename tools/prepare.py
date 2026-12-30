@@ -1,4 +1,5 @@
 """ينزّل نموذج التمييز، يقيس دقته على صور لم يتدرب عليها، ويصنع صورة الفحص."""
+from concurrent.futures import ThreadPoolExecutor
 import sys, json, hashlib, urllib.request, time, os
 sys.path.insert(0, 'tools')
 import cv2, numpy as np, onnxruntime as ort, pipeline as p
@@ -22,8 +23,9 @@ for off in range(0, 600, 100):
     u = f'https://datasets-server.huggingface.co/rows?dataset=HuggingFaceM4%2FFairFace&config=1.25&split=validation&offset={off}&length=100'
     rows += json.loads(get(u))['rows']
 res, miss, pick = {0: [], 1: []}, 0, {0: [], 1: []}
-for r in rows:
-    r = r['row']; im = cv2.imdecode(np.frombuffer(get(r['image']['src']), np.uint8), 1); g = r['gender']   # 0 رجل، 1 امرأة
+with ThreadPoolExecutor(16) as ex: jpgs = list(ex.map(lambda r: get(r["row"]["image"]["src"]), rows))
+for r, jpg in zip(rows, jpgs):
+    r = r['row']; im = cv2.imdecode(np.frombuffer(jpg, np.uint8), 1); g = r['gender']   # 0 رجل، 1 امرأة
     f = p.faces(fs, im)
     if not f: miss += 1; continue
     b = max(f, key=lambda b: b[2]*b[3]); q = p.female(gs, fi, im, b); res[g].append(q)

@@ -18,7 +18,7 @@ def faces(sess, bgr, long=832, thr=.6):
     c = np.array(c); keep = cv2.dnn.NMSBoxes(c[:, 1:].tolist(), c[:, 0].tolist(), thr, .3)
     return [c[i, 1:] for i in np.array(keep).flatten()]
 
-def female(sess, idx, bgr, b, scale=1.6):
+def female(sess, idx, bgr, b, scale=1.0):
     x, y, w, h = b; side = scale*max(w, h); g = 224; k = g/side
     M = np.float32([[k, 0, g/2-(x+w/2)*k], [0, k, g/2-(y+h/2)*k]])
     c = cv2.cvtColor(cv2.warpAffine(bgr, M, (g, g), flags=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB).astype(np.float32)/255

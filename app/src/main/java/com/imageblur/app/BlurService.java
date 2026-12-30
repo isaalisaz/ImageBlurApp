@@ -170,14 +170,14 @@ public final class BlurService extends AccessibilityService {
             if (t0 - b.born < 8000 && close(b.ring, ring(bmp, b.area))) next.add(b);
         int kept = next.size();
 
-        float limit = Prefs.strict(this) ? .35f : .5f;
+        float limit = Prefs.strict(this) ? .2f : .5f;
         boolean body = Prefs.body(this);
         List<Detector.Face> faces = detector.find(bmp);
         StringBuilder log = new StringBuilder();
         for (Detector.Face f : faces) {
             RectF scr = new RectF(f.box.left * k + ox, f.box.top * k + oy, f.box.right * k + ox, f.box.bottom * k + oy);
             float need = limit;
-            for (Box b : s.boxes) if (Detector.iou(b.face, scr) > .3f) need = limit - .15f;   // يمنع الرمش
+            for (Box b : s.boxes) if (Detector.iou(b.face, scr) > .3f) need = limit * .6f;   // يمنع الرمش
             log.append(String.format(Locale.US, " %.2f@%d,%d", f.female, (int) scr.centerX(), (int) scr.centerY()));
             if (f.female < need) continue;
             boolean covered = false;

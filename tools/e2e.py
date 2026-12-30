@@ -6,7 +6,7 @@ def sh(*a): return subprocess.run(['adb', *a], capture_output=True, timeout=120)
 def shot(): return cv2.imdecode(np.frombuffer(sh('exec-out', 'screencap', '-p'), np.uint8), 1)
 def show(**k):
     sh('shell', 'am', 'force-stop', PK) if k.pop('stop', False) else None
-    sh('shell', 'am', 'start', '-S' if k.pop('fresh', False) else '-W', '-n', f'{PK}/com.imageblur.app.TestActivity', *sum((['--ez', a, str(v).lower()] for a, v in k.items()), []))
+    sh('shell', 'am', 'start', '-W', *(['-f', '0x10008000'] if k.pop('fresh', False) else []), '-n', f'{PK}/com.imageblur.app.TestActivity', *sum((['--ez', a, str(v).lower()] for a, v in k.items()), []))
 def cells(im):
     H, W = im.shape[:2]; r = []
     for i in range(6):
@@ -26,12 +26,12 @@ o['sharpness_left_women'] = R[:, women].max(0).round(3).tolist(); o['sharpness_l
 o['frames_all_women_blurred'] = f'{int((R[:, women] < .35).all(1).sum())}/12'
 H, W = im.shape[:2]
 show(fresh=True, body=True); time.sleep(8); o['body_mode_women'] = (cells(shot())/base)[women].round(3).tolist()
-show(fresh=True, allow=False); time.sleep(8); off = cells(shot())/base; o['other_app_untouched'] = off.round(3).tolist()
+show(fresh=True, allow=False); time.sleep(8); off = cells(shot())/base; o['service_alive'] = b'BlurService' in sh('shell', 'settings', 'get', 'secure', 'enabled_accessibility_services'); o['other_app_untouched'] = off.round(3).tolist()
 sh('shell', 'input', 'keyevent', 'HOME'); time.sleep(4)
 sh('shell', 'am', 'start', '-n', f'{PK}/com.imageblur.app.MainActivity'); time.sleep(4); cv2.imwrite(f'out/ui_{api}.png', shot())
 log = sh('logcat', '-d', '-s', 'BlurSvc:V', 'AndroidRuntime:E').decode(errors='replace')
 ms = [int(x) for x in re.findall(r' ms=(\d+)', log)]; o['analyse_ms_median'] = float(np.median(ms)) if ms else None
 o['last_blurred_after_leaving'] = (re.findall(r'blurred=(\d+)', log) or [None])[-1]; o['crash'] = 'FATAL' in log
-o['ok'] = bool((R[:, women] < .35).all(1).mean() >= .9 and (R[:, men] > .7).all() and max(o['body_mode_women']) < .35 and (off > .95).all() and not o['crash'])
+o['ok'] = bool((R[:, women] < .35).all(1).mean() >= .9 and (R[:, men] > .7).all() and max(o['body_mode_women']) < .35 and (off > .95).all() and o['service_alive'] and not o['crash'])
 open(f'out/log_{api}.txt', 'w').write(log[-6000:]); json.dump(o, open(f'out/e2e_{api}.json', 'w'), indent=1); print(o)
 sys.exit(0 if o['ok'] else 1)

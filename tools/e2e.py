@@ -1,0 +1,35 @@
+"""يشغّل التطبيق على محاكي ويتأكد أن صور النساء تشوّشت وصور الرجال بقيت واضحة."""
+import subprocess, time, json, sys, re, os
+import cv2, numpy as np
+api = sys.argv[1]; PK = 'com.imageblur.app.debug'; o = {'api': api}
+def sh(*a): return subprocess.run(['adb', *a], capture_output=True, timeout=120).stdout
+def shot(): return cv2.imdecode(np.frombuffer(sh('exec-out', 'screencap', '-p'), np.uint8), 1)
+def show(**k):
+    sh('shell', 'am', 'force-stop', PK) if k.pop('stop', False) else None
+    sh('shell', 'am', 'start', '-S' if k.pop('fresh', False) else '-W', '-n', f'{PK}/com.imageblur.app.TestActivity', *sum((['--ez', a, str(v).lower()] for a, v in k.items()), []))
+def cells(im):
+    H, W = im.shape[:2]; r = []
+    for i in range(6):
+        x, y = 40+520*(i % 2), 200+720*(i//2)
+        c = im[int((y+90)*H/2400):int((y+390)*H/2400), int((x+90)*W/1080):int((x+390)*W/1080)]
+        r.append(cv2.Laplacian(cv2.cvtColor(c, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var())
+    return np.array(r)
+sh('install', '-r', 'app/build/outputs/apk/debug/app-debug.apk')
+for s in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'): sh('shell', 'settings', 'put', 'global', s, '0')
+show(); time.sleep(6); base = cells(shot())
+sh('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', f'{PK}/com.imageblur.app.BlurService')
+sh('shell', 'settings', 'put', 'secure', 'accessibility_enabled', '1'); time.sleep(12)
+ratios = []
+for _ in range(12): im = shot(); ratios.append(cells(im)/base); time.sleep(.7)
+R = np.array(ratios); women = [0, 3, 4]; men = [1, 2, 5]
+o['sharpness_left_women'] = R[:, women].max(0).round(3).tolist(); o['sharpness_left_men'] = R[:, men].min(0).round(3).tolist()
+o['frames_all_women_blurred'] = f'{int((R[:, women] < .35).all(1).sum())}/12'
+H, W = im.shape[:2]; cv2.imwrite(f'out/blurred_{api}.png', im[int(200*H/2400):int(680*H/2400), int(40*W/1080):int(520*W/1080)])
+sh('shell', 'input', 'keyevent', 'HOME'); time.sleep(4)
+sh('shell', 'am', 'start', '-n', f'{PK}/com.imageblur.app.MainActivity'); time.sleep(4); cv2.imwrite(f'out/ui_{api}.png', shot())
+log = sh('logcat', '-d', '-s', 'BlurSvc:V', 'AndroidRuntime:E').decode(errors='replace')
+ms = [int(x) for x in re.findall(r' ms=(\d+)', log)]; o['analyse_ms_median'] = float(np.median(ms)) if ms else None
+o['last_blurred_after_leaving'] = (re.findall(r'blurred=(\d+)', log) or [None])[-1]; o['crash'] = 'FATAL' in log
+o['ok'] = bool((R[:, women] < .35).all(1).mean() >= .9 and (R[:, men] > .7).all() and not o['crash'])
+open(f'out/log_{api}.txt', 'w').write(log[-6000:]); json.dump(o, open(f'out/e2e_{api}.json', 'w'), indent=1); print(o)
+sys.exit(0 if o['ok'] else 1)

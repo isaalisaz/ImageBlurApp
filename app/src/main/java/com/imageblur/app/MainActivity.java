@@ -9,6 +9,7 @@ import android.os.*;
 import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
+import java.util.*;
 
 public final class MainActivity extends Activity {
     private static final int INK = 0xFF12332B, GREEN = 0xFF1F6F5C, SOFT = 0xFFEEF4F1, GREY = 0xFF4E625C;
@@ -37,6 +38,9 @@ public final class MainActivity extends Activity {
         toggle(set, "تغطية الجسم مع الوجه", "body", true);
         toggle(set, "وضع صارم: يشوّش عند الشك، وقد يغطي بعض الرجال", "strict", true);
 
+        text(set, "يعمل فقط في التطبيقات التي تختارها: البحث والمتصفحات ومواقع التواصل. غيرها لا يراه أبداً.", 16, GREY, false);
+        button(set, "اختر التطبيقات", v -> pickApps());
+
         LinearLayout keep = card(root, SOFT);
         text(keep, "إذا كان التفعيل مقفلاً", 18, INK, true);
         text(keep, "افتح معلومات التطبيق، ثم النقاط الثلاث في الأعلى، ثم «السماح بالإعدادات المقيّدة». بعدها ارجع وفعّل الخدمة.\n\nوحتى يبقى شغالاً، اختر من صفحة البطارية «غير مقيّد».", 16, GREY, false);
@@ -57,8 +61,25 @@ public final class MainActivity extends Activity {
         boolean run = BlurService.running, on = Prefs.on(this);
         state.setText(BlurService.broken ? "حدث خطأ في التشغيل" : !run ? "غير مفعّل" : on ? "شغال" : "متوقف مؤقتاً");
         hint.setText(BlurService.broken ? "أوقف الخدمة وفعّلها من جديد." : !run ? "اختر «حاجب الصور» من القائمة وفعّله."
-                : on ? "افتح أي تطبيق وسيعمل فوقه." : "شغّله من الإعدادات بالأسفل.");
+                : on ? "يعمل فقط داخل التطبيقات التي اخترتها." : "شغّله من الإعدادات بالأسفل.");
         open.setVisibility(run && !BlurService.broken ? View.GONE : View.VISIBLE);
+    }
+
+    private void pickApps() {
+        android.content.pm.PackageManager pm = getPackageManager();
+        Set<String> on = new HashSet<>(Prefs.apps(this));
+        Map<String, String> found = new HashMap<>();
+        for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
+            if (!r.activityInfo.packageName.equals(getPackageName())) found.put(r.activityInfo.packageName, r.loadLabel(pm).toString());
+        List<String> ids = new ArrayList<>(found.keySet());
+        ids.sort(Comparator.comparing((String p) -> !on.contains(p)).thenComparing(found::get));
+        String[] names = new String[ids.size()];
+        boolean[] checked = new boolean[ids.size()];
+        for (int i = 0; i < names.length; i++) { names[i] = found.get(ids.get(i)); checked[i] = on.contains(ids.get(i)); }
+        new android.app.AlertDialog.Builder(this).setTitle("أين يعمل التشويش؟")
+                .setMultiChoiceItems(names, checked, (d, i, c) -> { if (c) on.add(ids.get(i)); else on.remove(ids.get(i)); })
+                .setPositiveButton("حفظ", (d, w) -> Prefs.of(this).edit().putStringSet("apps", on).apply())
+                .setNegativeButton("إلغاء", null).show();
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }

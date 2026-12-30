@@ -24,6 +24,7 @@ public final class BlurService extends AccessibilityService {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<Integer, State> states = new HashMap<>();   // يُستعمل من خيط العمل فقط
+    private final Map<Integer, String> owner = new HashMap<>();
     private final Runnable tick = this::tick;
     private HandlerThread thread;
     private Handler work;
@@ -89,23 +90,46 @@ public final class BlurService extends AccessibilityService {
         }
         lastShot = busySince = now;
         pending = 0;
-        try { if (PER_WINDOW) shootWindows(); else shootScreen(); }
-        catch (RuntimeException e) { Log.w(TAG, "shot", e); }
-        schedule(INTERVAL);
+        boolean relevant = false;
+        try {
+            List<AccessibilityWindowInfo> list = chosen();
+            relevant = !list.isEmpty();
+            if (PER_WINDOW) shootWindows(list);
+            else if (relevant) shootScreen();
+            else if (!states.isEmpty()) { states.clear(); publish(); }
+        } catch (RuntimeException e) { Log.w(TAG, "shot", e); }
+        // خارج التطبيقات المختارة ننتظر فقط، وفتح نافذة جديدة يوقظنا فوراً
+        schedule(relevant ? INTERVAL : 1500);
     }
 
-    private void shootWindows() {
+    /** النوافذ الظاهرة التابعة للتطبيقات المختارة. */
+    private List<AccessibilityWindowInfo> chosen() {
         List<AccessibilityWindowInfo> list = new ArrayList<>();
-        Set<Integer> ids = new HashSet<>();
+        Set<String> apps = Prefs.apps(this);
+        Set<Integer> seen = new HashSet<>();
         DisplayMarker screen = new DisplayMarker(this);
         for (AccessibilityWindowInfo w : getWindows()) {
             if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
             Rect b = new Rect();
             w.getBoundsInScreen(b);
             if ((long) b.width() * b.height() * 12 < screen.area) continue;
-            list.add(w); ids.add(w.getId());
+            seen.add(w.getId());
+            String pkg = owner.get(w.getId());
+            if (pkg == null) {
+                AccessibilityNodeInfo root = w.getRoot();
+                if (root == null || root.getPackageName() == null) continue;
+                owner.put(w.getId(), pkg = root.getPackageName().toString());
+            }
+            if (apps.contains(pkg)) list.add(w);
             if (list.size() == 3) break;
         }
+        owner.keySet().retainAll(seen);
+        return list;
+    }
+
+    private void shootWindows(List<AccessibilityWindowInfo> list) {
+        Set<Integer> ids = new HashSet<>();
+        for (AccessibilityWindowInfo w : list) ids.add(w.getId());
         if (states.keySet().retainAll(ids)) publish();
         pending = list.size();
         for (AccessibilityWindowInfo w : list) {

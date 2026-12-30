@@ -11,6 +11,8 @@ public final class TestActivity extends Activity {
         super.onCreate(b);
         Prefs.of(this).edit().putBoolean("body", getIntent().getBooleanExtra("body", false)).putBoolean("strict", false)
                 .putBoolean("on", getIntent().getBooleanExtra("on", true)).commit();
+        Prefs.of(this).edit().putStringSet("apps", java.util.Collections.singleton(
+                getIntent().getBooleanExtra("allow", true) ? getPackageName() : "com.example.other")).commit();
         ImageView v = new ImageView(this);
         v.setScaleType(ImageView.ScaleType.FIT_XY);
         try (java.io.InputStream in = getAssets().open("montage.png")) { v.setImageBitmap(BitmapFactory.decodeStream(in)); }

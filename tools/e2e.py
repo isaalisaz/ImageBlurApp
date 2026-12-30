@@ -11,7 +11,7 @@ def cells(im):
     H, W = im.shape[:2]; r = []
     for i in range(6):
         x, y = 40+520*(i % 2), 200+720*(i//2)
-        c = im[int((y+90)*H/2400):int((y+390)*H/2400), int((x+90)*W/1080):int((x+390)*W/1080)]
+        c = im[int((y+140)*H/2400):int((y+390)*H/2400), int((x+100)*W/1080):int((x+380)*W/1080)]
         r.append(cv2.Laplacian(cv2.cvtColor(c, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var())
     return np.array(r)
 sh('install', '-r', 'app/build/outputs/apk/debug/app-debug.apk')
@@ -24,12 +24,14 @@ for _ in range(12): im = shot(); ratios.append(cells(im)/base); time.sleep(.7)
 R = np.array(ratios); women = [0, 3, 4]; men = [1, 2, 5]
 o['sharpness_left_women'] = R[:, women].max(0).round(3).tolist(); o['sharpness_left_men'] = R[:, men].min(0).round(3).tolist()
 o['frames_all_women_blurred'] = f'{int((R[:, women] < .35).all(1).sum())}/12'
-H, W = im.shape[:2]; cv2.imwrite(f'out/blurred_{api}.png', im[int(200*H/2400):int(680*H/2400), int(40*W/1080):int(520*W/1080)])
+H, W = im.shape[:2]
+show(fresh=True, body=True); time.sleep(8); o['body_mode_women'] = (cells(shot())/base)[women].round(3).tolist()
+show(fresh=True, allow=False); time.sleep(8); off = cells(shot())/base; o['other_app_untouched'] = off.round(3).tolist()
 sh('shell', 'input', 'keyevent', 'HOME'); time.sleep(4)
 sh('shell', 'am', 'start', '-n', f'{PK}/com.imageblur.app.MainActivity'); time.sleep(4); cv2.imwrite(f'out/ui_{api}.png', shot())
 log = sh('logcat', '-d', '-s', 'BlurSvc:V', 'AndroidRuntime:E').decode(errors='replace')
 ms = [int(x) for x in re.findall(r' ms=(\d+)', log)]; o['analyse_ms_median'] = float(np.median(ms)) if ms else None
 o['last_blurred_after_leaving'] = (re.findall(r'blurred=(\d+)', log) or [None])[-1]; o['crash'] = 'FATAL' in log
-o['ok'] = bool((R[:, women] < .35).all(1).mean() >= .9 and (R[:, men] > .7).all() and not o['crash'])
+o['ok'] = bool((R[:, women] < .35).all(1).mean() >= .9 and (R[:, men] > .7).all() and max(o['body_mode_women']) < .35 and (off > .95).all() and not o['crash'])
 open(f'out/log_{api}.txt', 'w').write(log[-6000:]); json.dump(o, open(f'out/e2e_{api}.json', 'w'), indent=1); print(o)
 sys.exit(0 if o['ok'] else 1)

@@ -56,7 +56,7 @@ public final class BlurService extends AccessibilityService {
         ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(overlay, p);
         thread = new HandlerThread("blur");
         thread.start();
-        trackThread = new HandlerThread("follow", Process.THREAD_PRIORITY_DISPLAY);
+        trackThread = new HandlerThread("follow", android.os.Process.THREAD_PRIORITY_DISPLAY);
         trackThread.start();
         track = new Handler(trackThread.getLooper());
         work = new Handler(thread.getLooper());

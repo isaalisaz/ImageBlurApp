@@ -1,5 +1,6 @@
 """يشغّل التطبيق على محاكي ويتأكد أن صور النساء تشوّشت وصور الرجال بقيت واضحة."""
 import subprocess, time, json, sys, re, os
+sys.path.insert(0, 'tools')
 import cv2, numpy as np
 api = sys.argv[1]; PK = 'com.imageblur.app.debug'; o = {'api': api}
 def sh(*a): return subprocess.run(['adb', *a], capture_output=True, timeout=120).stdout
@@ -27,6 +28,19 @@ o['frames_all_women_blurred'] = f'{int((R[:, women] < .35).all(1).sum())}/12'
 H, W = im.shape[:2]
 show(fresh=True, body=True); time.sleep(8); o['body_mode_women'] = (cells(shot())/base)[women].round(3).tolist()
 show(fresh=True, allow=False); time.sleep(8); off = cells(shot())/base; o['service_alive'] = b'BlurService' in sh('shell', 'settings', 'get', 'secure', 'enabled_accessibility_services'); o['other_app_untouched'] = off.round(3).tolist()
+if api != '33':
+    import onnxruntime as ort, pipeline as p
+    fs, gs = ort.InferenceSession(p.A+'face.onnx'), ort.InferenceSession(p.A+'gender.onnx'); seen = {'women': 0, 'men': 0}; frames = 0; steps = []
+    show(fresh=True, feed=True); time.sleep(8)
+    def count(im): return [p.female(gs, 1, im, b) >= .5 for b in p.faces(fs, im)]
+    s0 = count(shot()); o['feed_still'] = {'women_visible': sum(s0), 'men_visible': len(s0)-sum(s0)}
+    for d in range(5):      # سحب بطيء مع لقطات أثناء الحركة
+        a, b = (1700, 1100) if d % 2 == 0 else (1100, 1700)
+        j = subprocess.Popen(['adb', 'shell', 'input', 'swipe', '500', str(a), '500', str(b), '2500']); time.sleep(.3)
+        while j.poll() is None:
+            c = count(shot()); frames += 1; seen['women'] += sum(c); seen['men'] += len(c)-sum(c)
+        time.sleep(3)
+    o['feed_moving'] = {'frames': frames, 'women_visible': seen['women'], 'men_visible': seen['men']}
 sh('shell', 'input', 'keyevent', 'HOME'); time.sleep(4)
 sh('shell', 'am', 'start', '-n', f'{PK}/com.imageblur.app.MainActivity'); time.sleep(4); cv2.imwrite(f'out/ui_{api}.png', shot())
 log = sh('logcat', '-d', '-s', 'BlurSvc:V', 'AndroidRuntime:E').decode(errors='replace')

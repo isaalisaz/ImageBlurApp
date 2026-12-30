@@ -8,7 +8,7 @@ final class Prefs {
     static SharedPreferences of(Context c) { return c.getSharedPreferences("blur", Context.MODE_PRIVATE); }
     static boolean on(Context c) { return of(c).getBoolean("on", true); }
     static boolean body(Context c) { return of(c).getBoolean("body", true); }
-    static boolean strict(Context c) { return of(c).getBoolean("strict", true); }
+    static boolean strict(Context c) { return of(c).getBoolean("strict2", false); }
     /** التطبيقات التي نعمل فيها فقط. أي تطبيق آخر لا تُلتقط شاشته أصلاً. */
     static final Set<String> DEFAULT = new HashSet<>(Arrays.asList(
             "com.google.android.googlequicksearchbox", "com.android.chrome", "com.sec.android.app.sbrowser",

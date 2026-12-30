@@ -15,12 +15,17 @@ public final class BlurService extends AccessibilityService {
     private static final String TAG = "BlurSvc";
     // أندرويد 14 فأعلى يسمح بتصوير نافذة التطبيق بدون طبقة التشويش التي فوقها
     private static final boolean PER_WINDOW = Build.VERSION.SDK_INT >= 34;
-    private static final int INTERVAL = Build.VERSION.SDK_INT == 30 ? 1050 : 400;
+    private static final int INTERVAL = Build.VERSION.SDK_INT == 30 ? 1050 : PER_WINDOW ? 345 : 400;
 
     static final class Box {
         Rect area; RectF face; Bitmap patch; int[] ring; long born = SystemClock.uptimeMillis();
+        Spot spot;                       // عنصر الشاشة الذي تتبعه البقعة أثناء التمرير
+        volatile int dx, dy;
+        volatile boolean gone;
     }
-    private static final class State { int[] sig; long at; List<Box> boxes = new ArrayList<>(); }
+    /** عنصر من شاشة التطبيق ومكانه لحظة اللقطة. */
+    private static final class Spot { AccessibilityNodeInfo node; Rect at; Rect scroller; int depth; boolean image; }
+    private static final class State { int[] sig; long at; List<Spot> spots = Collections.emptyList(); long spotsAt; List<Box> boxes = new ArrayList<>(); }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<Integer, State> states = new HashMap<>();   // يُستعمل من خيط العمل فقط
@@ -30,6 +35,11 @@ public final class BlurService extends AccessibilityService {
     private Handler work;
     private Detector detector;
     private Overlay overlay;
+    private HandlerThread trackThread;
+    private Handler track;
+    private final Runnable follow = this::follow;
+    private volatile List<Box> shown = Collections.emptyList();
+    private volatile long lastMove;
     private long lastShot, busySince;
     private int pending;
 
@@ -46,6 +56,9 @@ public final class BlurService extends AccessibilityService {
         ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(overlay, p);
         thread = new HandlerThread("blur");
         thread.start();
+        trackThread = new HandlerThread("follow", Process.THREAD_PRIORITY_DISPLAY);
+        trackThread.start();
+        track = new Handler(trackThread.getLooper());
         work = new Handler(thread.getLooper());
         work.post(() -> {
             try { detector = new Detector(this); broken = false; tick(); }
@@ -55,7 +68,15 @@ public final class BlurService extends AccessibilityService {
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (work != null && detector != null) schedule(0);
+        if (work == null || detector == null) return;
+        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            lastMove = SystemClock.uptimeMillis();
+            // بقع بلا عنصر نتبعه: نحركها بالمسافة التي يعلنها التطبيق
+            int sx = e.getScrollDeltaX(), sy = e.getScrollDeltaY();
+            if (sx != -1 || sy != -1) for (Box b : shown) if (b.spot == null) { b.dx -= sx; b.dy -= sy; }
+            wakeFollow();
+        }
+        schedule(0);
     }
 
     @Override public void onInterrupt() {}
@@ -70,6 +91,8 @@ public final class BlurService extends AccessibilityService {
             work.removeCallbacksAndMessages(null);
             work.post(() -> { if (detector != null) detector.close(); detector = null; });
             thread.quitSafely(); thread = null;
+            track.removeCallbacksAndMessages(null);
+            trackThread.quitSafely();
         }
     }
 
@@ -127,6 +150,68 @@ public final class BlurService extends AccessibilityService {
         return list;
     }
 
+    private void wakeFollow() { track.removeCallbacks(follow); track.post(follow); }
+
+    /** يلحق البقع بعناصرها بين لقطة وأخرى: كل إطار تقريباً أثناء الحركة، وأبطأ عند السكون. */
+    private void follow() {
+        List<Box> list = shown;
+        if (list.isEmpty()) return;
+        boolean moved = false;
+        Rect r = new Rect();
+        for (Box b : list) {
+            if (b.spot == null) continue;
+            boolean gone = true;
+            int dx = b.dx, dy = b.dy;
+            try {
+                if (b.spot.node.refresh() && b.spot.node.isVisibleToUser()) {
+                    b.spot.node.getBoundsInScreen(r);
+                    // العنصر المقصوص عند حافة الشاشة تتحرك منه حافة واحدة، فنأخذ الأكبر حركة
+                    dx = shift(r.left - b.spot.at.left, r.right - b.spot.at.right);
+                    dy = shift(r.top - b.spot.at.top, r.bottom - b.spot.at.bottom);
+                    gone = r.isEmpty();
+                }
+            } catch (RuntimeException ignored) {}
+            if (dx != b.dx || dy != b.dy || gone != b.gone) { b.dx = dx; b.dy = dy; b.gone = gone; moved = true; }
+        }
+        if (moved) {
+            lastMove = SystemClock.uptimeMillis();
+            Overlay o = overlay;
+            if (o != null) o.postInvalidateOnAnimation();
+        }
+        track.removeCallbacks(follow);
+        track.postDelayed(follow, SystemClock.uptimeMillis() - lastMove < 400 ? 8 : 50);
+    }
+
+    private static int shift(int a, int b) { return Math.abs(a) >= Math.abs(b) ? a : b; }
+
+    private static void collect(AccessibilityNodeInfo n, int depth, Rect scroller, List<Spot> out) {
+        if (n == null || out.size() >= 350 || depth > 45 || !n.isVisibleToUser()) return;
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        if (r.isEmpty()) return;
+        if (n.isScrollable()) scroller = r;
+        else {
+            Spot s = new Spot();
+            s.node = n; s.at = r; s.scroller = scroller; s.depth = depth;
+            CharSequence c = n.getClassName();
+            s.image = c != null && c.toString().contains("Image");
+            out.add(s);
+        }
+        for (int i = 0; i < n.getChildCount(); i++) collect(n.getChild(i), depth + 1, scroller, out);
+    }
+
+    /** أنسب عنصر يحتوي الوجه: داخل منطقة تمرير أولاً، ثم الأعمق. */
+    private static Spot spotFor(List<Spot> all, RectF face, boolean imageOnly) {
+        Spot best = null; int top = -1;
+        for (Spot s : all) {
+            if (imageOnly && !(s.image && s.at.height() > face.height() * 1.2f && s.at.width() > face.width())) continue;
+            if (!s.at.contains((int) face.centerX(), (int) face.centerY())) continue;
+            int score = (s.scroller != null ? 1000 : 0) + s.depth;
+            if (score >= top) { top = score; best = s; }
+        }
+        return best;
+    }
+
     private void shootWindows(List<AccessibilityWindowInfo> list) {
         Set<Integer> ids = new HashSet<>();
         for (AccessibilityWindowInfo w : list) ids.add(w.getId());
@@ -135,6 +220,14 @@ public final class BlurService extends AccessibilityService {
         for (AccessibilityWindowInfo w : list) {
             Rect b = new Rect();
             w.getBoundsInScreen(b);
+            // أماكن العناصر قبل اللقطة مباشرة، حتى تطابق الصورة
+            State s = states.computeIfAbsent(w.getId(), k -> new State());
+            long now = SystemClock.uptimeMillis();
+            if (now - s.spotsAt > 2000 || lastMove >= s.spotsAt - 500) {
+                List<Spot> spots = new ArrayList<>();
+                try { collect(w.getRoot(), 0, null, spots); } catch (RuntimeException e) { Log.w(TAG, "nodes", e); }
+                s.spots = spots; s.spotsAt = now;
+            }
             takeScreenshotOfWindow(w.getId(), work::post, new Shot(w.getId(), b));
         }
     }
@@ -201,16 +294,23 @@ public final class BlurService extends AccessibilityService {
         for (Detector.Face f : faces) {
             RectF scr = new RectF(f.box.left * k + ox, f.box.top * k + oy, f.box.right * k + ox, f.box.bottom * k + oy);
             float need = limit;
-            for (Box b : s.boxes) if (Detector.iou(b.face, scr) > .3f) need = limit * .6f;   // يمنع الرمش
+            for (Box b : s.boxes) if (Detector.iou(b.face, scr) > .3f) need = limit * .8f;   // يمنع الرمش
             log.append(String.format(Locale.US, " %.2f@%d,%d", f.female, (int) scr.centerX(), (int) scr.centerY()));
             if (f.female < need) continue;
             boolean covered = false;
             for (int i = 0; i < kept; i++) covered |= next.get(i).area.contains((int) scr.centerX(), (int) scr.centerY());
             if (covered) continue;
             Rect a = area(f.box, bmp, body);
+            Spot image = spotFor(s.spots, scr, true);
+            if (image != null) {      // لا نتجاوز حدود الصورة نفسها
+                Rect lim = new Rect((int) ((image.at.left - ox) / k), (int) ((image.at.top - oy) / k), (int) ((image.at.right - ox) / k), (int) ((image.at.bottom - oy) / k));
+                if (!a.intersect(lim)) continue;
+            }
+            for (Detector.Face m : faces) if (m != f && m.female < limit * .8f) spare(a, f.box, m.box);
             if (a.width() < 4 || a.height() < 4) continue;
             Box b = new Box();
             b.face = scr;
+            b.spot = image != null ? image : spotFor(s.spots, scr, false);
             b.patch = patch(bmp, a);
             b.ring = PER_WINDOW ? null : ring(bmp, a);
             b.area = new Rect((int) (a.left * k) + ox, (int) (a.top * k) + oy, (int) Math.ceil(a.right * k) + ox, (int) Math.ceil(a.bottom * k) + oy);
@@ -226,10 +326,21 @@ public final class BlurService extends AccessibilityService {
         float w = f.width(), h = f.height(), cx = f.centerX();
         // الصور الشخصية الصغيرة: لا نغطي النص الذي تحتها
         boolean whole = body && w > bmp.getWidth() * .06f;
-        float side = whole ? 1.7f * w : 1.05f * w;
+        float side = whole ? 1.5f * w : .95f * w;
         Rect r = new Rect((int) (cx - side), (int) (f.top - .75f * h), (int) (cx + side), (int) (f.bottom + (whole ? 6f : .6f) * h));
         if (!r.intersect(0, 0, bmp.getWidth(), bmp.getHeight())) r.setEmpty();
         return r;
+    }
+
+    /** يقص المنطقة حتى لا تغطي وجه رجل بجانب المرأة أو تحتها. */
+    private static void spare(Rect a, RectF f, RectF m) {
+        if (!RectF.intersects(new RectF(a), m)) return;
+        float dx = m.centerX() - f.centerX(), dy = m.centerY() - f.centerY();
+        if (Math.abs(dx) * 1.3f >= Math.abs(dy)) {
+            if (dx > 0) a.right = (int) Math.max(f.right, Math.min(a.right, m.left - .15f * m.width()));
+            else a.left = (int) Math.min(f.left, Math.max(a.left, m.right + .15f * m.width()));
+        } else if (dy > 0) a.bottom = (int) Math.max(f.bottom, Math.min(a.bottom, m.top - .4f * m.height()));
+        else a.top = (int) Math.min(f.top, Math.max(a.top, m.bottom));
     }
 
     private static Bitmap patch(Bitmap bmp, Rect a) {
@@ -281,7 +392,7 @@ public final class BlurService extends AccessibilityService {
     private void publish() {
         List<Box> all = new ArrayList<>();
         for (State s : states.values()) all.addAll(s.boxes);
-        ui.post(() -> { if (overlay != null) overlay.show(all); });
+        ui.post(() -> { shown = all; if (overlay != null) overlay.show(all); if (track != null) wakeFollow(); });
     }
 
     private static final class Overlay extends View {
@@ -293,7 +404,14 @@ public final class BlurService extends AccessibilityService {
         @Override protected void onDraw(Canvas c) {
             getLocationOnScreen(at);
             c.translate(-at[0], -at[1]);
-            for (Box b : boxes) c.drawBitmap(b.patch, null, b.area, p);
+            for (Box b : boxes) {
+                if (b.gone) continue;
+                c.save();
+                if (b.spot != null && b.spot.scroller != null) c.clipRect(b.spot.scroller);
+                c.translate(b.dx, b.dy);
+                c.drawBitmap(b.patch, null, b.area, p);
+                c.restore();
+            }
         }
     }
 }

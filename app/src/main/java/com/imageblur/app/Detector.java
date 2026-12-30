@@ -13,7 +13,7 @@ final class Detector implements Closeable {
         final RectF box; final float score; float female;
         Face(RectF b, float s) { box = b; score = s; }
     }
-    private static final int LONG = 832, G = 224, MAX_FACES = 12;
+    private static final int LONG = 832, G = 224, MAX_FACES = 8;
     private static final float[] MEAN = {.485f, .456f, .406f}, STD = {.229f, .224f, .225f};
     private final OrtEnvironment env = OrtEnvironment.getEnvironment();
     private final OrtSession face, gender;
@@ -22,7 +22,7 @@ final class Detector implements Closeable {
 
     Detector(Context c) throws Exception {
         OrtSession.SessionOptions o = new OrtSession.SessionOptions();
-        o.setIntraOpNumThreads(2);
+        o.setIntraOpNumThreads(4);
         face = env.createSession(read(c, "face.onnx"), o);
         gender = env.createSession(read(c, "gender.onnx"), o);
         femaleIndex = Arrays.asList(new String(read(c, "labels.txt")).trim().split("\\s+")).indexOf("female");
@@ -90,8 +90,8 @@ final class Detector implements Closeable {
         for (int i = 0; i < px.length; i++) for (int ch = 0; ch < 3; ch++)
             x[ch * px.length + i] = ((px[i] >> (16 - 8 * ch) & 255) / 255f - MEAN[ch]) / STD[ch];
         try (OnnxTensor t = OnnxTensor.createTensor(env, FloatBuffer.wrap(x), new long[]{1, 3, G, G});
-             OrtSession.Result r = gender.run(Collections.singletonMap(gender.getInputNames().iterator().next(), t))) {
-            FloatBuffer o = ((OnnxTensor) r.get(0)).getFloatBuffer();
+             OrtSession.Result r = gender.run(Collections.singletonMap("input", t), Collections.singleton("gender_output"))) {
+            FloatBuffer o = out(r, "gender_output");
             return (float) (1 / (1 + Math.exp(o.get(1 - femaleIndex) - o.get(femaleIndex))));
         }
     }

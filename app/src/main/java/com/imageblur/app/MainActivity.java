@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
         text(set, "الإعدادات", 18, INK, true);
         toggle(set, "التشويش شغال", "on", true);
         toggle(set, "تغطية الجسم مع الوجه", "body", true);
-        toggle(set, "وضع صارم: يشوّش عند الشك، وقد يغطي بعض الرجال", "strict", true);
+        toggle(set, "وضع صارم: يلتقط نساء أكثر، لكنه يغطي رجالاً أكثر", "strict2", false);
 
         text(set, "يعمل فقط في التطبيقات التي تختارها: البحث والمتصفحات ومواقع التواصل. غيرها لا يراه أبداً.", 16, GREY, false);
         button(set, "اختر التطبيقات", v -> pickApps());

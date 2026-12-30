@@ -1,0 +1,42 @@
+{
+ "api": "34",
+ "sharpness_left_women": [
+  0.095,
+  0.045,
+  0.012
+ ],
+ "sharpness_left_men": [
+  1.0,
+  1.0,
+  1.0
+ ],
+ "frames_all_women_blurred": "12/12",
+ "body_mode_women": [
+  0.104,
+  0.04,
+  0.016
+ ],
+ "service_alive": true,
+ "other_app_untouched": [
+  1.0,
+  1.0,
+  1.0,
+  1.0,
+  1.0,
+  1.0
+ ],
+ "feed_still": {
+  "women_visible": 0,
+  "men_visible": 2
+ },
+ "feed_moving": {
+  "frames": 5,
+  "women_visible": 0,
+  "men_visible": 12
+ },
+ "quick_ms_median": 778.0,
+ "analyse_ms_median": 783.0,
+ "last_blurred_after_leaving": "0",
+ "crash": false,
+ "ok": true
+}

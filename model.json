@@ -1,0 +1,29 @@
+{
+ "model_sha256": "9c8c47d437cd310538d233f2465f9ed0524cb7fb51882a37f74e8bc22437fdbf",
+ "size_mb": 42.6,
+ "faces_not_found": "2/1200",
+ "threshold_0.7": {
+  "women_blurred": 0.876,
+  "men_blurred_by_mistake": 0.025
+ },
+ "threshold_0.6": {
+  "women_blurred": 0.895,
+  "men_blurred_by_mistake": 0.033
+ },
+ "threshold_0.5": {
+  "women_blurred": 0.909,
+  "men_blurred_by_mistake": 0.049
+ },
+ "threshold_0.35": {
+  "women_blurred": 0.936,
+  "men_blurred_by_mistake": 0.066
+ },
+ "threshold_0.2": {
+  "women_blurred": 0.945,
+  "men_blurred_by_mistake": 0.096
+ },
+ "n": {
+  "women": 563,
+  "men": 635
+ }
+}

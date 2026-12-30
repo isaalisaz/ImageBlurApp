@@ -3,3 +3,4 @@ build/
 app/src/main/assets/gender.onnx
 app/src/main/assets/labels.txt
 app/src/debug/assets/
+__pycache__/

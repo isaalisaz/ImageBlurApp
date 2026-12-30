@@ -82,7 +82,6 @@ final class Detector implements Closeable {
         Matrix m = new Matrix();
         m.setRectToRect(new RectF(b.centerX() - half, b.centerY() - half, b.centerX() + half, b.centerY() + half),
                 new RectF(0, 0, G, G), Matrix.ScaleToFit.FILL);
-        // تصغير على مراحل للوجوه الكبيرة حتى لا تتكسر الصورة
         cv.drawBitmap(src, m, smooth);
         int[] px = new int[G * G];
         c.getPixels(px, 0, G, 0, 0, G, G);
